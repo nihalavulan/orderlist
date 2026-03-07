@@ -3,8 +3,8 @@ import Header from './components/Header'
 import StockCheckList from './components/StockCheckList'
 import OrderSummary from './components/OrderSummary'
 import ManageItems from './components/ManageItems'
-import defaultItems from './data/defaultItems'
-import { getItems, saveItems, getWhatsAppNumber, saveWhatsAppNumber } from './utils/storage'
+import defaultItems, { defaultCategories } from './data/defaultItems'
+import { getItems, saveItems, getWhatsAppNumber, saveWhatsAppNumber, getCategories, saveCategories } from './utils/storage'
 
 function Toast({ message, visible, type }) {
     return (
@@ -18,7 +18,18 @@ export default function App() {
     const [view, setView] = useState('check') // 'check' | 'manage'
     const [items, setItems] = useState(() => {
         const stored = getItems()
-        return stored || defaultItems
+        if (stored) {
+            // Migrate legacy items without categoryId
+            return stored.map(item => ({
+                ...item,
+                categoryId: item.categoryId || 0
+            }))
+        }
+        return defaultItems
+    })
+    const [categories, setCategories] = useState(() => {
+        const stored = getCategories()
+        return stored || defaultCategories
     })
     const [checkedItems, setCheckedItems] = useState({})
     const [whatsappNumber, setWhatsappNumber] = useState(() => getWhatsAppNumber())
@@ -28,6 +39,11 @@ export default function App() {
     useEffect(() => {
         saveItems(items)
     }, [items])
+
+    // Persist categories on change
+    useEffect(() => {
+        saveCategories(categories)
+    }, [categories])
 
     const showToast = useCallback((message, type = '') => {
         setToast({ message, visible: true, type })
@@ -71,10 +87,10 @@ export default function App() {
     }, [showToast])
 
     // Manage items
-    const handleAddItem = useCallback((name) => {
+    const handleAddItem = useCallback((name, categoryId = 0) => {
         setItems(prev => {
             const maxId = prev.reduce((max, i) => Math.max(max, i.id), 0)
-            return [...prev, { id: maxId + 1, name }]
+            return [...prev, { id: maxId + 1, name, categoryId }]
         })
         showToast(`✓ "${name}" added`)
     }, [showToast])
@@ -88,6 +104,25 @@ export default function App() {
             return next
         })
     }, [])
+
+    // Category handlers
+    const handleAddCategory = useCallback((name) => {
+        setCategories(prev => {
+            const maxId = prev.reduce((max, c) => Math.max(max, c.id), 0)
+            const maxOrder = prev.reduce((max, c) => Math.max(max, c.order), 0)
+            return [...prev, { id: maxId + 1, name, order: maxOrder + 1 }]
+        })
+        showToast(`✓ Category "${name}" added`, 'success')
+    }, [showToast])
+
+    const handleDeleteCategory = useCallback((id) => {
+        // Move items in this category to Uncategorized (0)
+        setItems(prev => prev.map(item =>
+            item.categoryId === id ? { ...item, categoryId: 0 } : item
+        ))
+        setCategories(prev => prev.filter(c => c.id !== id))
+        showToast('Category removed')
+    }, [showToast])
 
     // Clear all selections
     const handleClearAll = useCallback(() => {
@@ -116,8 +151,11 @@ export default function App() {
             {view === 'manage' ? (
                 <ManageItems
                     items={items}
+                    categories={categories}
                     onAddItem={handleAddItem}
                     onDeleteItem={handleDeleteItem}
+                    onAddCategory={handleAddCategory}
+                    onDeleteCategory={handleDeleteCategory}
                     onBack={() => setView('check')}
                 />
             ) : (
@@ -131,6 +169,7 @@ export default function App() {
 
                     <StockCheckList
                         items={items}
+                        categories={categories}
                         checkedItems={checkedItems}
                         onToggle={handleToggle}
                         onUpdateQuantity={handleUpdateQuantity}
@@ -145,6 +184,7 @@ export default function App() {
 
                     <OrderSummary
                         items={items}
+                        categories={categories}
                         checkedItems={checkedItems}
                         whatsappNumber={whatsappNumber}
                         onCopy={handleCopy}
